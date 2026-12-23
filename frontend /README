@@ -1,0 +1,25 @@
+# SmartDiet frontend (React + Vite)
+
+```
+src/
+  main.jsx, App.jsx        start-up and the page switcher
+  api.js                   ALL calls to the backend (one place)
+  store/AppProvider.jsx    loads the user's data after login, holds it, runs reminders and themes
+  components/              the dashboard cards and the older pages (diary, foods, profile, ...)
+  pages/                   Targets, Habits, Hi Maker, History, Doctor, Settings
+  ui/                      pop-up cards, toasts, confirm dialogs, confetti
+  utils/                   pure calculation code (all tested)
+  data/                    symptom list, blood ranges, country list
+  styles.css theme.css animations.css pages.css
+```
+
+```
+npm install
+npm run dev          # http://localhost:5173  (needs the backend running on port 8000)
+npm test             # 53 automatic tests of the calculation code
+npm run build        # production files in dist/
+```
+The app makes ONE request after login (`/api/bootstrap`) and loads older diary days only when you look at them
+(`ensureEntriesFrom` in `store/AppProvider.jsx`). The bigger pages are lazy-loaded (`React.lazy` in `App.jsx`).
+
+Vite forwards every `/api/...` request to `http://localhost:8000` (see `vite.config.js`).
