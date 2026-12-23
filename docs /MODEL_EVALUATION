@@ -1,0 +1,135 @@
+# Model and Algorithm Evaluation
+
+## Summary
+
+SmartDiet contains three distinct components that should not be conflated:
+
+1. An evaluated diabetes screening classifier based on a public NHANES extract; it is a screening estimate, not a diagnosis.
+2. A lifestyle-to-BMI regression experiment that failed its deployment threshold and is not deployed.
+3. A multi-nutrient deficiency demo engine trained from synthetic, rule-generated data (or an explicit transparent rule fallback when its model artifact is unavailable). It has no valid clinical performance estimate.
+
+None of these results establishes safety or clinical utility for an individual.
+
+## Held-out evaluation: diabetes screening classifier
+
+Source: `ml/artifacts/diabetes-screen-20261121-logistic-regression-93ddf5f5/report.json`.
+
+| Item | Recorded result |
+| --- | --- |
+| Dataset rows | 10,000 in source file; 4,653 adult rows used after filtering and participant de-duplication |
+| Features | Age, BMI, sleep hours, alcohol, gender, physical activity and smoking |
+| Split | Train 2,791 / validation 931 / test 931 |
+| Selected model | Logistic Regression |
+| Test ROC-AUC | 0.758 |
+| 95% ROC-AUC interval | 0.711-0.801 |
+| Test PR-AUC | 0.295 |
+| Test Brier score after validation-set sigmoid calibration | 0.094 |
+| Prevalence-only baseline Brier score | 0.103 |
+| Test positive prevalence | Approximately 11.7% |
+| Deployment registry | Marked deployed under the recorded rule of test ROC-AUC at least 0.7 and Brier better than the prevalence baseline |
+
+The model is only intended as a broad risk-screening estimate using the recorded features. A higher-band estimate has limited sensitivity (0.394) and positive predictive value (0.319) in the reported test set, so a lower estimate must not be interpreted as ruling out disease. The stored report is the source for exact figures and the dataset fingerprint.
+
+## Held-out evaluation: lifestyle-to-BMI regression
+
+Source: `ml/artifacts/bmi-lifestyle-20261121-decision-tree-2ef09ac0/report.json`.
+
+The selected Decision Tree achieved test RMSE 6.337, MAE 4.851 and R-squared -0.003, versus the training-mean baseline RMSE 6.329. The deployment rule requires test R-squared of at least 0.2; the model is explicitly not deployed. The features do not explain held-out BMI variation adequately.
+
+## Deficiency engine: demo only, no clinical evaluation
+
+`ml/smartdiet_ml/deficiency.py` defines ten outputs (iron, vitamins D/B12/C/A, calcium, protein, fibre, zinc and magnesium). Its training generator creates 6,000 reproducible synthetic records and derives labels from hand-authored relationships among dietary intake, symptoms and blood status. Such labels are not measured patient outcomes, and no train/validation/test evaluation against clinical ground truth exists.
+
+When a trained artifact is available, the implementation can run a multi-output Random Forest. SHAP TreeExplainer receives the same standardized features as the model and returns the five largest pre-blood input contributions per nutrient; lab inputs are held neutral and are explained separately through the Bayesian update. When SHAP is unavailable, the endpoint marks its explanation as sensitivity-based. When no trained artifact is available, it returns an explicit auditable rule fallback. Blood status is applied once to an estimate made without blood features: low uses a fixed likelihood ratio of 2.2, in-range uses 0.72, and above-range uses 1.0 (no increase). These are illustrative rules, not empirically calibrated Bayesian likelihoods. The API returns the prior, odds, status, likelihood ratio, and posterior for explanation; the screen also shows logged intake versus app targets, symptom inputs, score factors, and food-based next steps. Confidence bands are based on distance from a 50% estimate and are not calibrated clinical confidence. Nutrients not tracked in the diary are explicitly marked as missing data, including the demo model's zero placeholder. The API disclaimer and model limitations must remain visible.
+
+**No performance metric, calibration claim, confidence label or SHAP output from this demo should be used as evidence of clinical validity.** No WHO/NHANES deficiency labels or published clinical outcomes are used to train it.
+
+## Reproducibility and gaps
+
+- Artifact report files include split sizes, selected metrics, a dataset SHA-256, feature importance method and environment versions.
+- The deficiency training script is `ml/train_deficiency.py`; its training data are generated, not sourced from participants.
+- Before clinical use, obtain suitable approved data, pre-register evaluation criteria, validate external cohorts, evaluate calibration and subgroup performance, and have qualified clinicians review the thresholds and product behavior.
+- Keep unavailable/failed models explicit. Do not silently substitute synthetic data for clinical evidence.
+
+# SmartDiet: how it all fits together
+
+> Current feature status, complete data flow, validation instructions and limitations live in [FINAL_PROJECT_DOCUMENTATION.md](FINAL_PROJECT_DOCUMENTATION.md). API routes are in [API_REFERENCE.md](API_REFERENCE.md); model evidence is in [MODEL_EVALUATION.md](MODEL_EVALUATION.md).
+
+Read this before a review or demo.
+
+## 1. Three layers
+
+| Layer | Technology | Job |
+| --- | --- | --- |
+| Frontend | React, Vite, HTML, CSS, JavaScript | Shows screens, collects input, runs quick calculations for live previews |
+| Backend | Python, FastAPI | Checks login, validates data, applies rules, talks to the database |
+| Database | SQLAlchemy: SQLite in local development; PostgreSQL is the deployment target | Stores user-scoped application data |
+
+The browser never talks to PostgreSQL. It only talks to the API, and the API decides what each user may see.
+
+## 2. What happens when you log a meal (follow one click from top to bottom)
+
+1. **React** (`FoodDiary.jsx`): you press "Add to breakfast". It calls `onAdd([{ foodId, qty, date, meal }])`.
+2. **Store** (`store/AppProvider.jsx`): `addEntries` calls `api.addEntries(items)`.
+3. **API client** (`api.js`): sends `POST /api/entries/bulk` with the header `Authorization: Bearer <token>`.
+4. **FastAPI** (`routers/entries.py`): `get_current_user` checks the token and finds the user. Pydantic checks the data (quantity above 0, valid meal name, date not in the far future).
+5. The server **looks up the food** and **works out the nutrients itself**. The browser's numbers are never trusted.
+6. **SQLAlchemy** inserts rows into the `food_entries` table in the configured SQL database, with your `user_id`.
+7. The API returns the saved entries as JSON. The store adds them to its list, and React redraws: cards, ring, bars, calendar and suggestions all update, because they are calculated from the same `entries` list.
+
+Every other feature follows this same path.
+
+## 2b. What happens right after login (and why it is fast)
+
+Early versions asked the server 12 separate questions after login (profile, foods, diary, ...). Each question
+is a network round trip, which is slow for someone far from the server. Now:
+
+1. React calls **one** endpoint, `GET /api/bootstrap`.
+2. The server runs the same database reads in one go and answers once (12 requests became 1; about 3 times less server time).
+3. Only the **last 120 days** of diary are included. When you go further back (calendar months, diary dates,
+   "Load older history"), the store fetches just that older slice with `GET /api/entries?since=...&until=...`
+   and merges it in (`utils/entries.js`, tested).
+4. Big responses are gzip-compressed, and the bigger pages are loaded only when you open them.
+
+Measured with one year of heavy use (about 3,000 diary entries): 12 requests to 1, 690 KB to 247 KB raw, about 33 KB to 16 KB over the network.
+
+## 3. Login and "everyone sees only their own data"
+
+- Registering stores your email and a **bcrypt hash** of the password (never the password) plus your name, **country, city and time zone**.
+- Login returns a **JWT token**, a signed text that says "this is user 7, valid for 7 days". The browser keeps it and sends it with every request.
+- Every route that touches personal data depends on `get_current_user`, and every query filters `WHERE user_id = <that user>`. Asking for someone else's row returns "not found".
+- Backend tests check that another user cannot access protected diary, recipe, uploaded-file and reminder records.
+- If a token expires, the API answers 401 and the app sends you back to the login page.
+
+## 4. Where location is used
+Country, city and time zone are saved at sign-up (the "Detect my location" button guesses them from the browser, no permission needed) and can be changed in Settings. The country decides which **doctor and helpline directory** you see. Today the hand-checked directory covers India; other countries are told so honestly and pointed to their local emergency number. Adding another country means adding rows to `backend/app/seed/providers.json`.
+
+## 5. The main sections
+
+- **Targets and reminders**: targets come from `calcTargets` (Mifflin-St Jeor + activity + goal). Reminders are stored in the configured SQL database; the store checks every 15 seconds whether one is due (`utils/reminders.js`) and shows a pop-up card. A meal reminder stays quiet if that meal is already logged. Snooze works too.
+- **Habit tracker**: the lifestyle form and daily logs go through `utils/habits.js`, which creates findings (low sleep, smoking, alcohol, caffeine, activity, stress, skipped breakfast). Some findings add a **Watch** tag to a nutrient (smoking to vitamin C, alcohol to B12, heavy tea/coffee to iron), and daily smoking raises the vitamin C goal by 35 mg.
+- **AI recommendations**: compares today's logged nutrient totals with estimated profile targets. It is general wellness guidance and depends on diary completeness.
+- **Planner**: generates a separate seven-day plan using targets, saved dietary restrictions, allergies, and locally available recipe/food data. External recipe search sends a query phrase to TheMealDB.
+- **Deficiency detection**: shows ten research-stage risk estimates, factors, filtered food suggestions, and projected progress. The demo model is synthetic/rule-based and is not clinically validated.
+- **Hi Maker**: a recipe is a list of foods with servings. The **server** adds them up and divides by servings to give nutrition per serving. The pop-up scales ingredients when you change servings, draws the macro split, compares one serving with your daily goals, warns if an ingredient breaks your diet, and can log the dish to your diary.
+- **History / Download / Delete / Settings**: History merges your diary, water, habits, check-ins, blood tests and notes. Settings are saved in the database, so your theme follows you to any device.
+
+## 6. Security checklist (what is already done)
+Hashed passwords (bcrypt) | login attempt limit (8 wrong tries locks that email and address for 10 minutes) | signed tokens | every query scoped to the user | input validation on every route | uploaded files checked by size, type **and file signature**, stored under random names | download only by the owner | passwords never returned | generic "incorrect email or password" message | CORS limited to the website address | delete-my-data and delete-account.
+Still to add for production: HTTPS, database migrations, and Redis for the login limiter if you run several server processes.
+
+## 7. Questions you may be asked
+
+1. **Why split into frontend, backend and database?** Separation of jobs: the screen can change without touching the rules, and the rules can be tested without a browser.
+2. **Why PostgreSQL?** Reliable relational database with strong constraints, JSONB for flexible data, and it scales.
+3. **How is each user's data kept private?** Token login, and every query filtered by `user_id`.
+4. **Why does the server calculate nutrients instead of trusting the browser?** The browser can be tampered with. The server is the single source of truth.
+5. **What is a JWT?** A signed token proving who you are, so the server doesn't need to remember sessions.
+6. **How do you store passwords?** Only as a bcrypt hash.
+7. **How does location help?** It personalises the care directory and time-based reminders and lets people from any country sign up.
+8. **How do you know it works?** Run the backend and frontend test suites and use the read-only load smoke check described in the final project documentation. Claims about browser coverage or peer review require those checks to be performed.
+9. **What is not finished?** Clinical validation of deficiency screening, a broad provenance-backed food catalog, production migrations and compliance/deployment review.
+10. **How would you deploy it?** Follow `docs/DEPLOYMENT.md`; this is preparation guidance, not a deployment or HIPAA attestation.
+
+## 8. Current next steps
+Acquire approved measured deficiency outcomes linked with diet and symptoms; validate the demo screen externally; expand food provenance and locale coverage; perform a staging-scale load and cross-browser review; and complete production privacy/security readiness.
