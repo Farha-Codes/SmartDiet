@@ -1,0 +1,34 @@
+# Deployment Guide (Preparation Only)
+
+This is a deployment checklist, not evidence that SmartDiet has been deployed, security-certified or made HIPAA compliant. Do not use real patient information until privacy, clinical, security and regulatory requirements have been independently reviewed.
+
+## Local development
+
+1. Use the root [README](../README.md) to start the SQL database, FastAPI backend and Vite frontend.
+2. Confirm `GET /api/health` returns `{"status":"ok","database":"up"}`.
+3. Configure `DATABASE_URL`, `SECRET_KEY`, `CORS_ORIGINS`, `ENVIRONMENT` and file-upload storage in environment-specific secrets. Never commit production secrets.
+4. Run backend tests and frontend tests/build before a release.
+
+## Production architecture
+
+- Host the built React assets on a static host/CDN.
+- Run FastAPI behind a TLS-terminating reverse proxy and a process manager.
+- Use managed PostgreSQL with encrypted connections, private network access, least-privilege credentials, backups and tested restoration.
+- Store uploads in private encrypted object storage with short-lived authorized downloads; avoid public buckets.
+- Install and pin the Tesseract system binary on workers that need scanned-image OCR. SmartDiet can still accept structured lab entry when OCR is unavailable; scanned-report OCR tests are explicitly skipped when the binary is absent.
+- Use a managed secrets store for signing keys and database credentials. Restrict CORS to the real frontend origin.
+- Add database migrations before schema changes; startup `create_all` is for development convenience, not a migration strategy.
+- Configure structured logs/metrics, alerting, rate limits, request-size limits, dependency scanning, retention/deletion policies and incident response.
+- Run the load test against staging with realistic traffic and data sizes; do not infer production capacity from the local smoke test.
+
+## HIPAA-aware checklist
+
+Before any service handles protected health information, obtain legal/compliance advice, identify applicable covered-entity/business-associate roles, sign required BAAs with every relevant vendor, perform a risk analysis, establish access/audit/retention policies, implement workforce training and incident-response procedures, and verify safeguards end-to-end. See [HIPAA_DEPLOYMENT.md](HIPAA_DEPLOYMENT.md) for additional preparation items.
+
+## Release checks
+
+- Verify `/api/health`, auth, account isolation, uploads, downloads and deletion on the exact staging build.
+- Ensure production mode disables interactive OpenAPI/Swagger docs unless explicitly protected.
+- Verify cookies/tokens, TLS, `Cache-Control: no-store` on sensitive responses, backup restore, and database migration rollback.
+- Review mobile layout and supported browsers using a documented browser/device matrix.
+- Record versions, test outputs and reviewer feedback; do not claim tests or external review that were not run.
