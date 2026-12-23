@@ -1,0 +1,296 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Start SmartDiet database",
+			"type": "shell",
+			"command": "docker",
+			"args": [
+				"compose",
+				"-f",
+				"C:\\smartdiet\\docker-compose.yml",
+				"up",
+				"-d"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install frontend dependencies",
+			"type": "shell",
+			"command": "cd",
+			"args": [
+				"C:\\smartdiet\\frontend",
+				";",
+				"npm",
+				"install"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Prepare backend environment",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\backend; python -m venv .venv; .\\.venv\\Scripts\\python.exe -m pip install -r requirements.txt",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet backend",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\backend; $env:DATABASE_URL='sqlite:///smartdiet.db'; .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir app",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet frontend",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\frontend; npm run dev -- --host 127.0.0.1",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Validate SmartDiet frontend",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\frontend; npm test; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; npm run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Test SmartDiet backend",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\backend; .\\.venv\\Scripts\\python.exe -m pytest",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run SmartDiet in Docker",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; if (!(Test-Path .env)) { $bytes = New-Object byte[] 32; $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $secret = [Convert]::ToBase64String($bytes).Replace('+','').Replace('/','').TrimEnd('='); $password = [BitConverter]::ToString($bytes).Replace('-',''); $rng.GetBytes($bytes); $appPassword = [BitConverter]::ToString($bytes).Replace('-',''); $envText = 'POSTGRES_PASSWORD=' + $password + [Environment]::NewLine + 'POSTGRES_APP_PASSWORD=' + $appPassword + [Environment]::NewLine + 'SECRET_KEY=' + $secret + [Environment]::NewLine + 'COOKIE_SECURE=true' + [Environment]::NewLine + 'ANTHROPIC_API_KEY=' + [Environment]::NewLine + 'SMTP_HOST=' + [Environment]::NewLine + 'SMTP_PORT=587' + [Environment]::NewLine + 'SMTP_USER=' + [Environment]::NewLine + 'SMTP_PASSWORD=' + [Environment]::NewLine + 'MAIL_FROM=SmartDiet <no-reply@smartdiet.local>'; Set-Content -Path .env -Value $envText -Encoding ascii; $rng.Dispose() } elseif (-not (Get-Content .env | Where-Object { $_.StartsWith('POSTGRES_APP_PASSWORD=') })) { $bytes = New-Object byte[] 32; $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); $appPassword = [BitConverter]::ToString($bytes).Replace('-',''); Add-Content -Path .env -Value ('POSTGRES_APP_PASSWORD=' + $appPassword) -Encoding ascii; $rng.Dispose() }; docker compose config --quiet; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check SmartDiet Docker services",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; docker compose ps; Invoke-WebRequest -UseBasicParsing http://127.0.0.1:8000/api/health | Select-Object -ExpandProperty Content; Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5173 | Select-Object -ExpandProperty StatusCode",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Smoke test Docker data persistence",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; $headers = @{}; try { $email = 'docker-smoke-' + [guid]::NewGuid().ToString('N') + '@example.test'; $account = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/auth/register' -Method Post -ContentType 'application/json' -Body (@{ email = $email; password = 'OnlyForDockerSmokeTest!1'; name = 'Docker smoke'; birthDate = '1996-05-10'; country = 'US' } | ConvertTo-Json); $headers.Authorization = 'Bearer ' + $account.accessToken; $profile = @{ name = 'Docker smoke'; age = 30; gender = 'Female'; height = 165; weight = 65; activity = 'medium'; goal = 'Maintain weight'; conditions = @(); restrictions = @() } | ConvertTo-Json; Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/profile' -Method Put -Headers $headers -ContentType 'application/json' -Body $profile | Out-Null; $food = (Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/foods?q=Cooked%20rice' -Headers $headers)[0]; $entry = @{ foodId = $food.id; qty = 1; date = (Get-Date -Format 'yyyy-MM-dd'); meal = 'Lunch' } | ConvertTo-Json; Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/entries' -Method Post -Headers $headers -ContentType 'application/json' -Body $entry | Out-Null; $summary = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/account/summary' -Headers $headers; if ($summary.counts.profile -ne 1 -or $summary.counts.foodDiary -ne 1) { throw 'Saved profile/diary counts did not match persisted records.' }; Write-Output 'Docker Postgres persistence smoke passed: profile and diary entry persisted and are visible in the account summary.' } finally { if ($headers.Authorization) { Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/account' -Method Delete -Headers $headers -ErrorAction SilentlyContinue | Out-Null } }",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Test backend on transient PostgreSQL",
+			"type": "shell",
+			"command": "$root = 'C:\\smartdiet'; $envPath = Join-Path $root '.env'; $passwordLine = Get-Content $envPath | Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } | Select-Object -First 1; if (!$passwordLine) { throw 'POSTGRES_PASSWORD is missing from .env.' }; $password = $passwordLine.Substring('POSTGRES_PASSWORD='.Length); $testDb = 'smartdiet_test_' + [guid]::NewGuid().ToString('N'); Set-Location $root; docker compose exec -T db createdb -U smartdiet $testDb; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $testExit = 0; try { Set-Location (Join-Path $root 'backend'); $env:TEST_DATABASE_URL = 'postgresql+psycopg2://smartdiet:' + $password + '@127.0.0.1:5432/' + $testDb; .\\.venv\\Scripts\\python.exe -m pytest -q; $testExit = $LASTEXITCODE } finally { Set-Location $root; docker compose exec -T db dropdb --if-exists -U smartdiet $testDb | Out-Null }; exit $testExit",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Migrate Docker DB to app role",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; if (-not (Get-Content .env | Where-Object { $_.StartsWith('POSTGRES_APP_PASSWORD=') })) { $bytes = New-Object byte[] 32; $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create(); $rng.GetBytes($bytes); Add-Content -Path .env -Value ('POSTGRES_APP_PASSWORD=' + [BitConverter]::ToString($bytes).Replace('-','')) -Encoding ascii; $rng.Dispose() }; $scriptPath = 'C:\\smartdiet\\database\\init\\01-create-app-role.sh'; $scriptText = [IO.File]::ReadAllText($scriptPath); $crlf = [string]([char]13) + [char]10; $scriptText = $scriptText.Replace($crlf, [string][char]10); [IO.File]::WriteAllText($scriptPath, $scriptText, [System.Text.UTF8Encoding]::new($false)); docker compose up -d --force-recreate db; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Start-Sleep -Seconds 5; docker compose exec -T db bash /docker-entrypoint-initdb.d/01-create-app-role.sh; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up -d --force-recreate backend",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Test app role PostgreSQL isolation",
+			"type": "shell",
+			"command": "$root = 'C:\\smartdiet'; $appLine = Get-Content (Join-Path $root '.env') | Where-Object { $_.StartsWith('POSTGRES_APP_PASSWORD=') } | Select-Object -First 1; if (!$appLine) { throw 'POSTGRES_APP_PASSWORD is missing.' }; $appPassword = $appLine.Substring('POSTGRES_APP_PASSWORD='.Length); $testDb = 'smartdiet_test_validation'; Set-Location $root; docker compose exec -T db dropdb --if-exists -U smartdiet $testDb | Out-Null; docker compose exec -T db createdb -U smartdiet -O smartdiet_app $testDb; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; $testExit = 0; try { Set-Location C:\\smartdiet\\backend; $env:TEST_DATABASE_URL = 'postgresql+psycopg2://smartdiet_app:' + $appPassword + '@127.0.0.1:5432/' + $testDb; .\\.venv\\Scripts\\python.exe -m pytest -q; $testExit = $LASTEXITCODE } finally { Set-Location $root; docker compose exec -T db dropdb --if-exists -U smartdiet $testDb | Out-Null }; exit $testExit",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Inspect PostgreSQL role flags",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; docker compose exec -T db psql -U smartdiet -d smartdiet -c 'SELECT rolname, rolsuper, rolbypassrls FROM pg_roles ORDER BY rolsuper DESC, rolname;'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Finish Docker database role migration",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; $scriptPath = 'C:\\smartdiet\\database\\init\\01-create-app-role.sh'; $scriptText = [IO.File]::ReadAllText($scriptPath); $crlf = [string]([char]13) + [char]10; $scriptText = $scriptText.Replace($crlf, [string][char]10); [IO.File]::WriteAllText($scriptPath, $scriptText, [System.Text.UTF8Encoding]::new($false)); docker compose up -d --force-recreate db; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Start-Sleep -Seconds 8; docker compose exec -T db bash /docker-entrypoint-initdb.d/01-create-app-role.sh; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Transfer Docker app table ownership",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; $scriptPath = 'C:\\smartdiet\\database\\init\\01-create-app-role.sh'; $scriptText = [IO.File]::ReadAllText($scriptPath); $crlf = [string]([char]13) + [char]10; [IO.File]::WriteAllText($scriptPath, $scriptText.Replace($crlf, [string][char]10), [System.Text.UTF8Encoding]::new($false)); docker compose up -d --force-recreate db; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Start-Sleep -Seconds 7; docker compose exec -T db bash /docker-entrypoint-initdb.d/01-create-app-role.sh; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Complete Docker table role migration",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; $scriptPath = 'C:\\smartdiet\\database\\init\\01-create-app-role.sh'; $scriptText = [IO.File]::ReadAllText($scriptPath); $crlf = [string]([char]13) + [char]10; [IO.File]::WriteAllText($scriptPath, $scriptText.Replace($crlf, [string][char]10), [System.Text.UTF8Encoding]::new($false)); docker compose up -d --force-recreate db; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; Start-Sleep -Seconds 7; docker compose exec -T db bash /docker-entrypoint-initdb.d/01-create-app-role.sh; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Validate Postgres RLS and APIs",
+			"type": "shell",
+			"command": "$root = 'C:\\smartdiet'; $envPath = Join-Path $root '.env'; $adminLine = Get-Content $envPath | Where-Object { $_.StartsWith('POSTGRES_PASSWORD=') } | Select-Object -First 1; $appLine = Get-Content $envPath | Where-Object { $_.StartsWith('POSTGRES_APP_PASSWORD=') } | Select-Object -First 1; if (!$adminLine -or !$appLine) { throw 'PostgreSQL role password missing.' }; $adminPassword = $adminLine.Substring('POSTGRES_PASSWORD='.Length); $appPassword = $appLine.Substring('POSTGRES_APP_PASSWORD='.Length); $testDb = 'smartdiet_test_' + [guid]::NewGuid().ToString('N'); Set-Location $root; docker compose exec -T db createdb -U smartdiet $testDb; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose exec -T db psql -U smartdiet -d $testDb -c 'ALTER DATABASE ' + $testDb + ' OWNER TO smartdiet_app'; if ($LASTEXITCODE -ne 0) { docker compose exec -T db dropdb --if-exists -U smartdiet $testDb | Out-Null; exit $LASTEXITCODE }; $testExit = 0; try { Set-Location (Join-Path $root 'backend'); $env:TEST_DATABASE_URL = 'postgresql+psycopg2://smartdiet_app:' + $appPassword + '@127.0.0.1:5432/' + $testDb; .\\.venv\\Scripts\\python.exe -m pytest -q; $testExit = $LASTEXITCODE } finally { Set-Location $root; docker compose exec -T db dropdb --if-exists -U smartdiet $testDb | Out-Null }; exit $testExit",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Verify Docker PostgreSQL record flow",
+			"type": "shell",
+			"command": "$ErrorActionPreference = 'Stop'; $headers = @{}; try { $email = 'smoke-' + [guid]::NewGuid().ToString('N') + '@example.test'; $auth = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/auth/register' -Method Post -ContentType 'application/json' -Body (@{ email = $email; password = 'OnlyForSmokeTest!123'; name = 'Smoke Test'; birthDate = '1996-05-10'; country = 'US' } | ConvertTo-Json); $headers = @{ Authorization = 'Bearer ' + $auth.accessToken }; $profileBody = @{ name = 'Smoke Test'; age = 30; gender = 'Female'; height = 165; weight = 65; activity = 'medium'; goal = 'Maintain weight'; conditions = @(); restrictions = @() } | ConvertTo-Json; Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/profile' -Method Put -Headers $headers -ContentType 'application/json' -Body $profileBody | Out-Null; $foodList = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/foods?q=Cooked%20rice' -Headers $headers; $entryBody = @{ foodId = $foodList[0].id; qty = 1; date = (Get-Date -Format 'yyyy-MM-dd'); meal = 'Lunch' } | ConvertTo-Json; Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/entries' -Method Post -Headers $headers -ContentType 'application/json' -Body $entryBody | Out-Null; $saved = Invoke-RestMethod -Uri 'http://127.0.0.1:8000/api/account/summary' -Headers $headers; if ($saved.counts.profile -ne 1 -or $saved.counts.foodDiary -ne 1) { throw 'Persisted-record summary did not match profile and diary data.' }; Write-Output ('Persistence passed: profile=' + $saved.counts.profile + ', diary=' + $saved.counts.foodDiary) } finally { if ($headers.Authorization) { Invoke-WebRequest -Uri 'http://127.0.0.1:8000/api/account' -Method Delete -Headers $headers -ErrorAction SilentlyContinue | Out-Null } }",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Rebuild icon-only sidebar container",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; docker compose build frontend; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; docker compose up -d frontend",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet stack",
+			"type": "shell",
+			"command": "docker compose up --build -d",
+			"isBackground": false
+		},
+		{
+			"label": "Run SmartDiet Docker stack",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet; if (-not (Test-Path .env)) { Copy-Item .env.example .env }; docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start Docker Desktop",
+			"type": "shell",
+			"command": "Start-Process -FilePath 'C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe'",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet current backend on 8010",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\backend; $env:DATABASE_URL='sqlite:///smartdiet.db'; $env:CORS_ORIGINS='http://127.0.0.1:5175'; $env:FRONTEND_URL='http://127.0.0.1:5175'; .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --reload --reload-dir app",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet current frontend on 5175",
+			"type": "shell",
+			"command": "Set-Location C:\\smartdiet\\frontend; $env:VITE_API_URL='http://127.0.0.1:8010/api'; npm run dev -- --host 127.0.0.1 --port 5175",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Inspect temporary SmartDiet dev ports",
+			"type": "shell",
+			"command": "Get-NetTCPConnection -LocalPort 5174,5175,8010 -State Listen -ErrorAction SilentlyContinue | Select-Object LocalPort, OwningProcess | Format-Table -AutoSize",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Restart SmartDiet current backend",
+			"type": "shell",
+			"command": "Stop-Process -Id 19428 -ErrorAction SilentlyContinue; Stop-Process -Id 18336 -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2; Set-Location C:\\smartdiet\\backend; $env:DATABASE_URL='sqlite:///smartdiet.db'; $env:CORS_ORIGINS='http://127.0.0.1:5175'; $env:FRONTEND_URL='http://127.0.0.1:5175'; .\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8010 --reload --reload-dir app",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check SmartDiet current services",
+			"type": "shell",
+			"command": "$ErrorActionPreference = 'Stop'; $api = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:8010/api/health' -TimeoutSec 10; Write-Output ('API: ' + $api.Content); $frontend = Invoke-WebRequest -UseBasicParsing -Uri 'http://127.0.0.1:5175/' -TimeoutSec 10; Write-Output ('Frontend HTTP: ' + $frontend.StatusCode)",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet Backend",
+			"type": "shell",
+			"command": "C:\\smartdiet\\backend\\.venv\\Scripts\\python.exe",
+			"args": [
+				"-m",
+				"uvicorn",
+				"app.main:app",
+				"--host",
+				"127.0.0.1",
+				"--port",
+				"8000"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Start SmartDiet Frontend",
+			"type": "shell",
+			"command": "C:\\Windows\\System32\\cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d C:\\smartdiet\\frontend && npm run dev -- --host 127.0.0.1"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run SmartDiet Backend Correctly",
+			"type": "shell",
+			"command": "C:\\Windows\\System32\\cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d C:\\smartdiet\\backend && C:\\smartdiet\\backend\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run SmartDiet Backend SQLite",
+			"type": "shell",
+			"command": "C:\\Windows\\System32\\cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"cd /d C:\\smartdiet\\backend && set DATABASE_URL=sqlite:///C:\\smartdiet\\backend\\smartdiet.db&& C:\\smartdiet\\backend\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000"
+			],
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check SmartDiet Frontend",
+			"type": "shell",
+			"command": "C:\\Windows\\System32\\cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"curl.exe -I --max-time 5 http://127.0.0.1:5173"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check SmartDiet Backend",
+			"type": "shell",
+			"command": "C:\\Windows\\System32\\cmd.exe",
+			"args": [
+				"/d",
+				"/c",
+				"curl.exe -I --max-time 5 http://127.0.0.1:8000/docs"
+			],
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Run SmartDiet Docker services",
+			"type": "shell",
+			"command": "docker compose up --build -d",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+	]
+}
