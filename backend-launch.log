@@ -1,0 +1,18 @@
+INFO:     Started server process [17176]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:51650 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51653 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51667 - "POST /api/auth/register HTTP/1.1" 201 Created
+EMAIL (not sent, SMTP not configured) to=runtime-b7f9adb4@example.com subject=Confirm your SmartDiet email
+Welcome to SmartDiet!
+
+Confirm your email address:
+http://localhost:5173/verify-email?token=ewBYCL_z_2JDIN_ecRIrynff1UoY2hBs23drN2ZyvrA
+
+The link works for 60 minutes. If you did not create an account, ignore this message.
+INFO:     127.0.0.1:59661 - "POST /api/auth/refresh HTTP/1.1" 401 Unauthorized
+INFO:     127.0.0.1:61658 - "POST /api/auth/refresh HTTP/1.1" 204 No Content
+INFO:     127.0.0.1:61181 - "POST /api/auth/login HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58855 - "GET /api/bootstrap?days=120 HTTP/1.1" 200 OK
